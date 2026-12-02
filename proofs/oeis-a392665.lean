@@ -1,62 +1,44 @@
 import OMAStatements.S_oeis_a392665
 
-open OMA.S_oeis_a392665
-
-private def rowNonneg (n : ℕ) := ∀ k, 1 ≤ k → k ≤ n → 0 ≤ T n k
-
-private theorem borders (n : ℕ) (hn : 0 < n) : T n 1 = 1 ∧ T n n = 1 := by
-  cases n <;> simp_all [T]
-
-private theorem A392665.rowRecurrence (n k : ℕ) (a : 1 < k) (b : k < n+1) :
-    T (n+1) k = (-4*((n : ℤ)+1)+4*k+1)*T n (k-1) + (-4*(k : ℤ)+5)*T n k := by
-  simp [T, a, b, a.ne', b.ne]
-  omega
-
--- At either edge the recurrence is the same affine map of the preceding edge.
-private theorem edges (n : ℕ) (hn : 2 ≤ n) :
-    T (n+1) 2 = 5-4*(n : ℤ)-3*T n 2 ∧
-    T (n+1) n = 5-4*(n : ℤ)-3*T n (n-1) := by
-  obtain ⟨left, right⟩ := borders n (by omega)
-  constructor
-  · rw [A392665.rowRecurrence n 2 (by decide) (by omega), show (2 : ℕ)-1 = 1 by decide, left]
-    ring
-  · rw [A392665.rowRecurrence n n (by omega) (by omega), right]
-    ring
-
--- Composing the edge map twice gives 9 times the old edge plus 8n - 14.
-private theorem two_rows (n : ℕ) (hn : 2 ≤ n) (h : rowNonneg n) : rowNonneg (n+2) := by
-  have middleNonpos (k : ℕ) (a : 1 < k) (b : k < n+1) : T (n+1) k ≤ 0 := by
-    rw [A392665.rowRecurrence _ _ a b]
-    exact add_nonpos (mul_nonpos_of_nonpos_of_nonneg (by omega) (h _ (by omega) (by omega)))
-      (mul_nonpos_of_nonpos_of_nonneg (by omega) (h _ (by omega) (by omega)))
-  obtain ⟨l, r⟩ := edges n hn
-  obtain ⟨l', r'⟩ := edges (n+1) (by omega)
-  simp only [Nat.add_sub_cancel, Nat.cast_add, Nat.cast_one] at l' r'
-  intro k a b
-  have ends := borders (n+2) (by omega)
-  rcases (show k=1 ∨ k=n+2 ∨ k=2 ∨ k=n+1 ∨ (2<k ∧ k≤n) by omega) with h1 | h2 | h3 | h4 | hk
-  · simp [h1, ends.1]
-  · simp [h2, ends.2]
-  · rw [h3, l', l]
-    have := h 2 (by omega) hn
-    omega
-  · rw [h4, r', r]
-    have := h (n-1) (by omega) (by omega)
-    omega
-  · rw [A392665.rowRecurrence (n+1) k (by omega) (by omega)]
-    exact add_nonneg (mul_nonneg_of_nonpos_of_nonpos (by omega) (middleNonpos _ (by omega) (by omega)))
-      (mul_nonneg_of_nonpos_of_nonpos (by omega) (middleNonpos _ (by omega) (by omega)))
-
+open OMA.S_oeis_a392665 in
 theorem OMA.solution : type_of% @OMA.S_oeis_a392665.main := by
-  have rows (m : ℕ) : rowNonneg (2*m) := by
-    induction m with
-    | zero => intro k a b; omega
-    | succ m ih =>
-      cases m with
-      | zero =>
-        intro k a b
-        obtain rfl | rfl : k=1 ∨ k=2 := by omega
-        all_goals decide
-      | succ m => rw [Nat.mul_succ]; exact two_rows _ (by omega) ih
-  rintro n k ⟨m, rfl⟩
-  simpa [two_mul] using rows m k
+  -- In row n the coefficients sum to 6 - 4n. This bounds each odd-row
+  -- interior entry from above. In the next even row at least one parent of
+  -- each interior entry satisfies that bound, even beside the boundary.
+  have row (n k : ℕ) (left : 1 ≤ k) (right : k ≤ n) :
+      if Even n then 1 ≤ T n k else
+        T n k ≤ if k = 1 ∨ k = n then 1 else 6 - 4 * (n : ℤ) := by
+    induction n generalizing k with
+    | zero => omega
+    | succ n ih =>
+      by_cases edge : k = 1 ∨ k = n + 1
+      · simp [T, edge]
+      have inner : 1 < k ∧ k < n + 1 := by omega
+      rw [T, if_neg edge, if_pos inner, if_neg edge]
+      simp only [Nat.even_add_one]
+      let a : ℤ := -4 * ((n : ℤ) + 1) + 4 * (k : ℤ) + 1
+      let b : ℤ := -4 * (k : ℤ) + 4 + 1
+      have ha : a ≤ -3 := by dsimp [a]; omega
+      have hb : b ≤ -3 := by dsimp [b]; omega
+      have sum : a + b = 6 - 4 * ((n : ℤ) + 1) := by dsimp [a, b]; ring
+      have x := ih (k - 1) (by omega) (by omega)
+      have y := ih k (by omega) (by omega)
+      by_cases even : Even n
+      · simp only [even, if_true, not_true_eq_false, if_false] at x y ⊢
+        change a * T n (k - 1) + b * T n k ≤ 6 - 4 * ((n : ℤ) + 1)
+        linarith only [sum, mul_nonpos_of_nonpos_of_nonneg (show a ≤ 0 by omega) (sub_nonneg.mpr x),
+          mul_nonpos_of_nonpos_of_nonneg (show b ≤ 0 by omega) (sub_nonneg.mpr y)]
+      · simp only [even, if_false, not_false_eq_true, if_true] at x y ⊢
+        change 1 ≤ a * T n (k - 1) + b * T n k
+        obtain ⟨m, hm⟩ := Nat.not_even_iff_odd.mp even
+        have bounds : T n (k - 1) ≤ 1 ∧ T n k ≤ 1 ∧
+            (T n (k - 1) ≤ 6 - 4 * (n : ℤ) ∨ T n k ≤ 6 - 4 * (n : ℤ)) := by
+          split at x <;> split at y <;> omega
+        obtain ⟨hx, hy, small⟩ := bounds
+        have leftProduct := mul_nonneg (show 0 ≤ -a - 3 by omega) (sub_nonneg.mpr hx)
+        have rightProduct := mul_nonneg (show 0 ≤ -b - 3 by omega) (sub_nonneg.mpr hy)
+        rcases small with h | h <;> linarith
+  intro n k even left right
+  have h := row n k left right
+  rw [if_pos even] at h
+  omega
